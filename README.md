@@ -22,7 +22,7 @@ dashboards that can be shared with other users.
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS |
 | Backend | Node.js, Express 4, TypeScript |
 | Database | SQLite (sql.js) locally, PostgreSQL/Supabase when `DATABASE_URL` is set |
-| Auth | OTP by email (Gmail API), bcrypt, JWT |
+| Auth | OTP by real email (Gmail SMTP + App Password, or Gmail API), bcrypt, JWT |
 | Charts | Recharts |
 
 ## Run locally (demo / viva)
@@ -34,10 +34,10 @@ npm run dev
 
 Open http://localhost:3000
 
-No email setup is needed for the demo: if the Gmail variables are empty, the
+No email setup is needed for the demo: if no email variables are filled, the
 app runs in **demo mode** and shows the OTP on screen after signup. As soon as
-the Gmail variables are filled, demo mode turns off and the OTP is only sent
-by email.
+real email is configured (below), demo mode turns off by itself and the OTP
+is only sent to the user's real email inbox.
 
 ## Environment variables
 
@@ -49,11 +49,37 @@ Copy `.env.example` to `.env` and fill what you need. Never commit `.env`.
 | `APP_URL` | Public URL of the app (used in invite emails) |
 | `JWT_SECRET`, `JWT_REFRESH_SECRET` | Long random secrets for signing tokens |
 | `DATABASE_URL` | Optional PostgreSQL connection string |
-| `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN` | Gmail API OAuth values for OTP email |
+| `SMTP_USER`, `SMTP_PASS` | **Recommended:** sender Gmail + its 16-digit App Password, for real OTP email |
+| `SMTP_HOST`, `SMTP_PORT` | Optional SMTP server override (default `smtp.gmail.com`, `465`) |
+| `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN` | Alternative Gmail API OAuth values (used only when SMTP is empty) |
 | `SENDER_EMAIL` | Email address OTP mails are sent from |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Optional: seed an admin user on first start |
 
-### Real OTP email (Gmail API)
+### Real OTP email (Gmail SMTP + App Password) — recommended
+
+This is the easy route: no Google Cloud project, no OAuth. You only need a
+Gmail **App Password** for the sender account.
+
+1. Open <https://myaccount.google.com> → **Security**.
+2. Turn ON **2-Step Verification** (App Passwords need it).
+3. Open <https://myaccount.google.com/apppasswords>.
+4. App name: `InsightBoard` → **Create**. Google shows a 16-digit code
+   like `abcd efgh ijkl mnop`.
+5. Set the environment variables:
+   - **Local:** copy `.env.example` to `.env`, set `SMTP_USER` to the sender
+     Gmail address and `SMTP_PASS` to the 16-digit code (spaces are fine),
+     then restart `npm run dev`.
+   - **Vercel:** Project → **Settings → Environment Variables** → add
+     `SMTP_USER` and `SMTP_PASS` → **Redeploy**.
+6. Sign up with any real email address: the OTP now arrives in that inbox,
+   and demo mode is off automatically.
+
+Never commit `.env` or share the App Password in chat/code/GitHub. If the
+password ever leaks, delete it on the App Passwords page and create a new one.
+
+### Alternative: Gmail API OAuth
+
+Only used when `SMTP_USER`/`SMTP_PASS` are empty:
 
 1. Google Cloud Console: create a project and enable the **Gmail API**.
 2. Create an OAuth client ID (Web application) → `CLIENT_ID`, `CLIENT_SECRET`.

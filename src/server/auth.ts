@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { google } from 'googleapis';
+import nodemailer, { Transporter } from 'nodemailer';
 import disposableDomains from 'disposable-email-domains';
 import crypto from 'crypto';
 import { dbQuery, dbRun, getDb, saveDb } from './db.js';
@@ -9,15 +10,26 @@ import { dbQuery, dbRun, getDb, saveDb } from './db.js';
 const JWT_SECRET = process.env.JWT_SECRET || 'insightboard_super_secret_jwt_key_2026';
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'insightboard_super_secret_refresh_key_2026';
 
-// Email is "configured" only when all three Gmail OAuth values are present.
-// When email is NOT configured the app runs in demo mode: the OTP is shown on
-// screen so a classroom/viva demo still works. The moment the Gmail env vars
-// are set, demo mode switches off automatically and the OTP is only emailed.
-export function isEmailConfigured(): boolean {
+// Real OTP email, easiest route first:
+//   1. Gmail SMTP + App Password  (SMTP_USER + SMTP_PASS)   <- recommended
+//   2. Gmail API OAuth            (CLIENT_ID + CLIENT_SECRET + REFRESH_TOKEN)
+// When NEITHER is configured the app runs in demo mode: the OTP is shown on
+// screen so a classroom/viva demo still works. The moment real email env
+// vars are set, demo mode switches off automatically and the OTP is only
+// emailed to the user.
+export function isSmtpConfigured(): boolean {
+  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+export function isGmailApiConfigured(): boolean {
   return Boolean(process.env.CLIENT_ID && process.env.CLIENT_SECRET && process.env.REFRESH_TOKEN);
 }
+export function isEmailConfigured(): boolean {
+  return isSmtpConfigured() || isGmailApiConfigured();
+}
 export function isDemoOtpMode(): boolean {
-  return !isEmailConfigured() || process.env.DEV_MODE === 'true';
+  // Demo mode exists only while no real email route is configured. As soon as
+  // SMTP (or Gmail API) env vars are set, the OTP is never shown on screen.
+  return !isEmailConfigured();
 }
 
 // Cryptographically secure 6-digit OTP (never Math.random).
@@ -50,17 +62,97 @@ function getGmailClient() {
   return google.gmail({ version: 'v1', auth: oAuth2Client });
 }
 
-// Send OTP email via Gmail API
-async function sendOtpEmail(recipientEmail: string, otpCode: string): Promise<boolean> {
-  const gmail = getGmailClient();
-  const senderEmail = process.env.SENDER_EMAIL || 'no-reply@insightboard.app';
+// --- Sending email -------------------------------------------------------
+// One helper for every outgoing mail (OTP, password reset, invite).
+// Priority: Gmail SMTP (App Password) -> Gmail API (OAuth) -> not configured.
+// Returns true only when the mail was really accepted for delivery; callers
+// must show an honest error when it returns false. The OTP itself is never
+// written to the logs.
 
-  if (!gmail) {
-    console.warn(`[Gmail API] Missing Gmail OAuth environment variables (CLIENT_ID, CLIENT_SECRET, REFRESH_TOKEN). Unable to send OTP email.`);
+let smtpTransporter: Transporter | null = null;
+function getSmtpTransporter(): Transporter | null {
+  if (!isSmtpConfigured()) return null;
+  if (!smtpTransporter) {
+    const port = Number(process.env.SMTP_PORT || 465);
+    smtpTransporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port,
+      secure: port === 465, // 465 = implicit TLS, 587 = STARTTLS
+      auth: {
+        user: process.env.SMTP_USER,
+        // Google shows the App Password in 4 groups of 4; spaces are not part
+        // of the password, so accept it pasted with or without spaces.
+        pass: (process.env.SMTP_PASS || '').replace(/\s+/g, '')
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000
+    });
+  }
+  return smtpTransporter;
+}
+
+async function sendViaSmtp(recipientEmail: string, subject: string, textBody: string, htmlBody?: string): Promise<boolean> {
+  const transporter = getSmtpTransporter();
+  if (!transporter) return false;
+  const senderEmail = process.env.SENDER_EMAIL || process.env.SMTP_USER;
+  try {
+    await transporter.sendMail({
+      from: `InsightBoard <${senderEmail}>`,
+      to: recipientEmail,
+      subject,
+      text: textBody,
+      ...(htmlBody ? { html: htmlBody } : {})
+    });
+    console.log(`[SMTP] Email sent to ${recipientEmail}`);
+    return true;
+  } catch (err) {
+    // Log the reason (auth failed, timeout, ...) but never the mail content.
+    console.error('[SMTP] Failed to send email:', err instanceof Error ? err.message : err);
     return false;
   }
+}
 
-  const messageSubject = 'Your InsightBoard Verification OTP Code';
+async function sendViaGmailApi(recipientEmail: string, subject: string, textBody: string, htmlBody?: string): Promise<boolean> {
+  const gmail = getGmailClient();
+  if (!gmail) return false;
+  const senderEmail = process.env.SENDER_EMAIL || 'no-reply@insightboard.app';
+  const str = [
+    `From: InsightBoard <${senderEmail}>`,
+    `To: ${recipientEmail}`,
+    `Subject: ${subject}`,
+    `Content-Type: ${htmlBody ? 'text/html' : 'text/plain'}; charset=utf-8`,
+    'MIME-Version: 1.0',
+    '',
+    htmlBody || textBody
+  ].join('\r\n');
+  const encodedMessage = Buffer.from(str)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  try {
+    await Promise.race([
+      gmail.users.messages.send({ userId: 'me', requestBody: { raw: encodedMessage } }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Gmail API send timeout after 10000ms')), 10000))
+    ]);
+    console.log(`[Gmail API] Email sent to ${recipientEmail}`);
+    return true;
+  } catch (err) {
+    console.error('[Gmail API] Failed to send email:', err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+async function sendEmail(recipientEmail: string, subject: string, textBody: string, htmlBody?: string): Promise<boolean> {
+  if (isSmtpConfigured()) return sendViaSmtp(recipientEmail, subject, textBody, htmlBody);
+  if (isGmailApiConfigured()) return sendViaGmailApi(recipientEmail, subject, textBody, htmlBody);
+  console.warn('[Email] No email configured (set SMTP_USER + SMTP_PASS for real OTP email). Nothing was sent.');
+  return false;
+}
+
+// Send the 6-digit OTP to the user's email.
+async function sendOtpEmail(recipientEmail: string, otpCode: string): Promise<boolean> {
   const messageBody = `
 Hello,
 
@@ -73,48 +165,7 @@ This code will expire in 10 minutes. If you did not request this, please ignore 
 Best regards,
 InsightBoard Security Team
   `.trim();
-
-  const sendPromise = (async () => {
-    const str = [
-      `From: InsightBoard <${senderEmail}>`,
-      `To: ${recipientEmail}`,
-      `Subject: ${messageSubject}`,
-      'Content-Type: text/plain; charset=utf-8',
-      'MIME-Version: 1.0',
-      '',
-      messageBody
-    ].join('\r\n');
-
-    const encodedMessage = Buffer.from(str)
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
-
-    await gmail.users.messages.send({
-      userId: 'me',
-      requestBody: {
-        raw: encodedMessage
-      }
-    });
-
-    console.log(`[Gmail API] Successfully sent OTP email to ${recipientEmail}`);
-    return true;
-  })();
-
-  const timeoutPromise = new Promise<boolean>((resolve) => {
-    setTimeout(() => {
-      console.warn(`[Gmail API] Send timeout after 5000ms for ${recipientEmail}.`);
-      resolve(false);
-    }, 5000);
-  });
-
-  try {
-    return await Promise.race([sendPromise, timeoutPromise]);
-  } catch (err) {
-    console.error('[Gmail API] Failed to send email via Gmail API:', err);
-    return false;
-  }
+  return sendEmail(recipientEmail, 'Your InsightBoard Verification OTP Code', messageBody);
 }
 
 // Check password strength: min 8 chars, 1 number, 1 special character
@@ -240,16 +291,16 @@ export async function signupHandler(req: Request, res: Response): Promise<any> {
 
     saveDb();
 
-    const sentViaGmail = await sendOtpEmail(normalizedEmail, otpCode);
+    const emailSent = await sendOtpEmail(normalizedEmail, otpCode);
 
     console.log('[API POST /api/auth/signup] OTP generated for ' + normalizedEmail);
 
     const demoMode = isDemoOtpMode();
-    if (!sentViaGmail && !demoMode) {
+    if (!emailSent && !demoMode) {
       return res.status(502).json({
         error: 'Account created, but the OTP email could not be sent. Please use Resend OTP in a moment.',
         email: normalizedEmail,
-        sentViaGmail,
+        emailSent,
         demoMode: false
       });
     }
@@ -258,7 +309,7 @@ export async function signupHandler(req: Request, res: Response): Promise<any> {
         ? 'Account created! Demo mode: email is not configured, so your OTP is shown on screen.'
         : 'Account created! Please check your email for the 6-digit OTP verification code.',
       email: normalizedEmail,
-      sentViaGmail,
+      emailSent,
       demoMode,
       devOtpCode: demoMode ? otpCode : undefined
     });
@@ -311,17 +362,17 @@ export async function resendOtpHandler(req: Request, res: Response): Promise<any
 
     saveDb();
 
-    const sentViaGmail = await sendOtpEmail(normalizedEmail, otpCode);
+    const emailSent = await sendOtpEmail(normalizedEmail, otpCode);
 
     console.log('[API POST /api/auth/resend-otp] OTP generated for ' + normalizedEmail);
 
     const demoMode = isDemoOtpMode();
-    if (!sentViaGmail && !demoMode) {
-      return res.status(502).json({ error: 'The OTP email could not be sent. Please try again in a moment.', sentViaGmail, demoMode: false });
+    if (!emailSent && !demoMode) {
+      return res.status(502).json({ error: 'The OTP email could not be sent. Please try again in a moment.', emailSent, demoMode: false });
     }
     return res.status(200).json({
       message: demoMode ? 'Demo mode: your new OTP is shown on screen.' : 'A new 6-digit verification code has been sent.',
-      sentViaGmail,
+      emailSent,
       demoMode,
       devOtpCode: demoMode ? otpCode : undefined
     });
@@ -554,17 +605,17 @@ export async function forgotPasswordHandler(req: Request, res: Response): Promis
     );
     saveDb();
 
-    const sentViaGmail = await sendOtpEmail(normalizedEmail, resetOtp);
+    const emailSent = await sendOtpEmail(normalizedEmail, resetOtp);
 
     console.log('[API POST /api/auth/forgot-password] OTP generated for ' + normalizedEmail);
 
     const demoMode = isDemoOtpMode();
-    if (!sentViaGmail && !demoMode) {
-      return res.status(502).json({ error: 'The reset email could not be sent. Please try again in a moment.', sentViaGmail, demoMode: false });
+    if (!emailSent && !demoMode) {
+      return res.status(502).json({ error: 'The reset email could not be sent. Please try again in a moment.', emailSent, demoMode: false });
     }
     return res.status(200).json({
       message: demoMode ? 'Demo mode: your reset OTP is shown on screen.' : 'Password reset OTP code sent to your email.',
-      sentViaGmail,
+      emailSent,
       demoMode,
       devOtpCode: demoMode ? resetOtp : undefined
     });
@@ -769,33 +820,23 @@ export async function inviteUserHandler(req: Request, res: Response): Promise<an
     );
     saveDb();
 
-    // Send an email (using the existing gmail client)
-    const senderEmail = process.env.SENDER_EMAIL || 'no-reply@insightboard.app';
-    const messageLines = [
-      `From: "InsightBoard BI" <${senderEmail}>`,
-      `To: ${normalizedEmail}`,
-      'Subject: You have been invited to InsightBoard',
-      'Content-Type: text/html; charset=utf-8',
-      '',
-      `<div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">`,
-      `  <h2 style="color: #4f46e5;">Welcome to InsightBoard!</h2>`,
-      `  <p>An administrator has invited you to join the platform as a <strong>${role.toUpperCase()}</strong>.</p>`,
-      `  <p>Click the button below to create your account and access the dashboards.</p>`,
-      `  <a href="${process.env.APP_URL || 'http://localhost:3000'}/" style="display: inline-block; padding: 10px 20px; background-color: #4f46e5; color: white; text-decoration: none; border-radius: 5px; margin-top: 15px;">Accept Invite & Signup</a>`,
-      `</div>`
-    ];
-
-    const encodedMessage = Buffer.from(messageLines.join('\r\n')).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    
-    const gmail = getGmailClient();
-    if (!gmail) {
+    // Send the invite email through the same route as OTP mail
+    // (Gmail SMTP first, then Gmail API).
+    const appUrl = process.env.APP_URL || 'http://localhost:3000';
+    const htmlBody = `<div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">`
+      + `<h2 style="color: #4f46e5;">Welcome to InsightBoard!</h2>`
+      + `<p>An administrator has invited you to join the platform as a <strong>${role.toUpperCase()}</strong>.</p>`
+      + `<p>Click the button below to create your account and access the dashboards.</p>`
+      + `<a href="${appUrl}/" style="display: inline-block; padding: 10px 20px; background-color: #4f46e5; color: white; text-decoration: none; border-radius: 5px; margin-top: 15px;">Accept Invite &amp; Signup</a>`
+      + `</div>`;
+    const textBody = `Welcome to InsightBoard! An administrator has invited you to join as ${role.toUpperCase()}. Create your account at ${appUrl}/`;
+    if (!isEmailConfigured()) {
       return res.status(201).json({ message: 'Invite saved. Email is not configured (demo mode), so no invite email was sent.', demoMode: true });
     }
-    await gmail.users.messages.send({
-      userId: 'me',
-      requestBody: { raw: encodedMessage },
-    });
-
+    const sent = await sendEmail(normalizedEmail, 'You have been invited to InsightBoard', textBody, htmlBody);
+    if (!sent) {
+      return res.status(502).json({ error: 'Invite saved, but the invite email could not be sent. Check the email settings and try again.' });
+    }
     return res.status(201).json({ message: 'Invite sent successfully.' });
   } catch (err) {
     console.error('Error inviting user:', err);
