@@ -14,6 +14,7 @@ import { LoginPage } from './components/LoginPage.js';
 import { SignupPage } from './components/SignupPage.js';
 import { DashboardSkeleton, DataSourceSkeleton, SqlExecutionSkeleton } from './components/Skeletons.js';
 import { DataSource, Dashboard, DashboardChart, QueryConfig } from './types.js';
+import { API_BASE } from './lib/api.js';
 
 function MainApp() {
   const { user, token, isAuthenticated, isLoading } = useAuth();
@@ -199,7 +200,7 @@ function MainApp() {
       return;
     }
     try {
-      const res = await fetch('/api/datasources', {
+      const res = await fetch(`${API_BASE}/api/datasources`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
@@ -221,7 +222,7 @@ function MainApp() {
       return;
     }
     try {
-      const res = await fetch('/api/dashboards', {
+      const res = await fetch(`${API_BASE}/api/dashboards`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
@@ -264,7 +265,7 @@ function MainApp() {
       return { success: false, error: 'Please log in to create a dashboard.' };
     }
     try {
-      const res = await fetch('/api/dashboards', {
+      const res = await fetch(`${API_BASE}/api/dashboards`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -294,7 +295,7 @@ function MainApp() {
   const handleDeleteDashboard = async (id: string) => {
     if (!token) return;
     try {
-      const res = await fetch(`/api/dashboards/${id}`, {
+      const res = await fetch(`${API_BASE}/api/dashboards/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -325,7 +326,7 @@ function MainApp() {
     const updatedCharts = [...targetDash.charts, newChart];
 
     try {
-      const res = await fetch('/api/dashboards', {
+      const res = await fetch(`${API_BASE}/api/dashboards`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -353,7 +354,7 @@ function MainApp() {
     if (!targetDash) return;
 
     try {
-      const res = await fetch('/api/dashboards', {
+      const res = await fetch(`${API_BASE}/api/dashboards`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

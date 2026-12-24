@@ -102,6 +102,23 @@ variables above in Vercel → Project → Settings → Environment Variables.
 For real production data set `DATABASE_URL` (PostgreSQL/Supabase), because
 the serverless file system is temporary.
 
+## Deploy the frontend on Firebase Hosting (backend stays on Vercel)
+
+Firebase Hosting serves only static files, so the Express backend keeps
+running on Vercel and the Firebase frontend calls it cross-origin. CORS on
+the backend already allows `https://insightboard-app.web.app`.
+
+```bash
+# Build the frontend pointing at the Vercel backend
+VITE_API_URL=https://insightboard.vercel.app npx vite build
+
+# Deploy to Firebase Hosting (firebase.json is included)
+npx firebase-tools login
+npx firebase-tools deploy --only hosting --project insightboard-app
+```
+
+On Windows PowerShell set the variable first: `$env:VITE_API_URL="https://insightboard.vercel.app"`.
+
 ## API summary
 
 | Method | Route | Purpose |

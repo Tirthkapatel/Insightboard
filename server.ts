@@ -46,8 +46,22 @@ async function startServer() {
   // Allow cross-origin requests from Firebase or other frontend hosting
   // origin: true reflects the caller's origin. '*' cannot be used together
   // with credentials: true (browsers reject that combination).
+  const allowedOrigins = [
+    'https://insightboard.vercel.app',
+    'https://insightboard-app.web.app',
+    'https://insightboard-app.firebaseapp.com',
+    'http://localhost:3000',
+    'http://localhost:5173',
+  ];
   app.use(cors({
-    origin: true,
+    origin: (origin, callback) => {
+      // Same-origin / non-browser requests have no Origin header.
+      if (!origin || allowedOrigins.includes(origin) || /\.vercel\.app$/.test(new URL(origin).hostname)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
   }));
 

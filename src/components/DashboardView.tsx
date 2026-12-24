@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { API_BASE } from '../lib/api.js';
 import { Dashboard, DashboardChart, QueryResult, DashboardShare } from '../types.js';
 import { ChartRenderer } from './ChartRenderer.js';
 import { ChartSkeleton } from './Skeletons.js';
@@ -76,7 +77,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (!activeDashboard || isViewer || !token) return;
     setSharesLoading(true);
     try {
-      const res = await fetch(`/api/dashboards/${activeDashboard.id}/shares`, {
+      const res = await fetch(`${API_BASE}/api/dashboards/${activeDashboard.id}/shares`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
@@ -105,7 +106,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     for (const chart of activeDashboard.charts) {
       try {
-        const res = await fetch('/api/query/execute', {
+        const res = await fetch(`${API_BASE}/api/query/execute`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -158,7 +159,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setShareLoading(true);
 
     try {
-      const res = await fetch(`/api/dashboards/${activeDashboard.id}/share`, {
+      const res = await fetch(`${API_BASE}/api/dashboards/${activeDashboard.id}/share`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -187,7 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setShareError(null);
     setShareSuccessMsg(null);
     try {
-      const res = await fetch(`/api/dashboards/${activeDashboard.id}/shares/${shareId}`, {
+      const res = await fetch(`${API_BASE}/api/dashboards/${activeDashboard.id}/shares/${shareId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });

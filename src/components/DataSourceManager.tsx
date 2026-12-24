@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { API_BASE } from '../lib/api.js';
 import { DataSource } from '../types.js';
 import { useAuth } from '../context/AuthContext.js';
 import {
@@ -54,7 +55,7 @@ export const DataSourceManager: React.FC<DataSourceManagerProps> = ({
     try {
       const csvText = await file.text();
 
-      const res = await fetch('/api/datasources/upload', {
+      const res = await fetch(`${API_BASE}/api/datasources/upload`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -88,7 +89,7 @@ export const DataSourceManager: React.FC<DataSourceManagerProps> = ({
     setConnMsg(null);
 
     try {
-      const res = await fetch('/api/datasources/connect', {
+      const res = await fetch(`${API_BASE}/api/datasources/connect`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { API_BASE } from '../lib/api.js';
 import {
   DataSource,
   QueryConfig,
@@ -86,7 +87,7 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
     async function fetchSuggestion() {
       if (!xAxis || !yAxis || schema.length === 0) return;
       try {
-        const res = await fetch('/api/query/suggest', {
+        const res = await fetch(`${API_BASE}/api/query/suggest`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -131,7 +132,7 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
     };
 
     try {
-      const res = await fetch('/api/query/execute', {
+      const res = await fetch(`${API_BASE}/api/query/execute`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
