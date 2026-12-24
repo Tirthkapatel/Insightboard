@@ -3,10 +3,10 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { google } from 'googleapis';
 import nodemailer, { Transporter } from 'nodemailer';
-import { createRequire } from 'module';
-// disposable-email-domains ships a JSON file; a plain ESM import of it
-// crashes on Vercel ("needs an import attribute of type: json").
-const disposableDomains: string[] = createRequire(import.meta.url)('disposable-email-domains');
+// disposable-email-domains ships a JSON file; the import attribute is
+// required for ESM JSON imports on Vercel's Node runtime.
+// @ts-ignore - JSON module has no type declarations
+import disposableDomains from 'disposable-email-domains/index.json' with { type: 'json' };
 import crypto from 'crypto';
 import { dbQuery, dbRun, getDb, saveDb } from './db.js';
 
