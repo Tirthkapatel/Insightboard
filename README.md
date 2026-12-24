@@ -110,14 +110,14 @@ the backend already allows `https://insightboard-app.web.app`.
 
 ```bash
 # Build the frontend pointing at the Vercel backend
-VITE_API_URL=https://insightboard.vercel.app npx vite build
+VITE_API_URL=https://insightboard-web-development-s-projects-f90c43ec.vercel.app npx vite build
 
 # Deploy to Firebase Hosting (firebase.json is included)
 npx firebase-tools login
 npx firebase-tools deploy --only hosting --project insightboard-app
 ```
 
-On Windows PowerShell set the variable first: `$env:VITE_API_URL="https://insightboard.vercel.app"`.
+On Windows PowerShell set the variable first: `$env:VITE_API_URL="https://insightboard-web-development-s-projects-f90c43ec.vercel.app"`.
 
 ## API summary
 
