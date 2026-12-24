@@ -62,7 +62,7 @@ export const SignupPage: React.FC<SignupPageProps> = ({
       setMode('otp');
       setSuccessMsg('Account created successfully! Please enter the 6-digit verification code below.');
       if (res.devOtpCode) {
-        setDevNotice(`[Development Notice] Your OTP code is: ${res.devOtpCode}`);
+        setDevNotice(`Demo mode (email not configured) - your OTP is: ${res.devOtpCode}`);
       }
     } else {
       setError(res.error || 'Signup failed.');
@@ -95,7 +95,7 @@ export const SignupPage: React.FC<SignupPageProps> = ({
     if (res.success) {
       setSuccessMsg('A fresh verification OTP code has been sent.');
       if (res.devOtpCode) {
-        setDevNotice(`[Development Notice] Your new OTP code is: ${res.devOtpCode}`);
+        setDevNotice(`Demo mode (email not configured) - your new OTP is: ${res.devOtpCode}`);
       }
     } else {
       setError(res.error || 'Failed to resend OTP.');

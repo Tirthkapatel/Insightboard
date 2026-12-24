@@ -11,7 +11,11 @@ const { Pool } = pg;
 let pgPool: pg.Pool | null = null;
 let sqliteInstance: Database | null = null;
 
-const DB_DIR = path.join(process.cwd(), 'data');
+// On Vercel the project folder is read-only; only /tmp is writable.
+// Note: /tmp is temporary, so for real production set DATABASE_URL (Postgres).
+const DB_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'insightboard-data')
+  : path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'insightboard.sqlite');
 
 let activeMode: 'postgres' | 'sqlite' = 'sqlite';
@@ -114,7 +118,12 @@ async function getSqliteDb(): Promise<Database> {
     fs.mkdirSync(DB_DIR, { recursive: true });
   }
 
-  const SQL = await initSqlJs();
+  const wasmDir = path.join(process.cwd(), 'node_modules', 'sql.js', 'dist');
+  const SQL = await initSqlJs(
+    fs.existsSync(path.join(wasmDir, 'sql-wasm.wasm'))
+      ? { locateFile: (file: string) => path.join(wasmDir, file) }
+      : undefined
+  );
 
   if (fs.existsSync(DB_FILE)) {
     try {
@@ -307,18 +316,19 @@ export async function initTables() {
     `);
   }
 
-  // Pre-seed Custom Admin User
-  const users = await dbQuery<{ cnt: string | number }>("SELECT COUNT(*) as cnt FROM users WHERE email = 'admin@tirth.com'");
-  const userCount = Number(users[0]?.cnt || 0);
-
-  if (userCount === 0) {
-    const salt = bcrypt.genSaltSync(10);
-    // Secure password for Tirth
-    const passHash = bcrypt.hashSync('Tirth@2026Insight', salt);
-    await dbRun(
-      `INSERT INTO users (id, name, email, password_hash, role, is_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ['usr_admin_tirth', 'Tirth Kapatel', 'admin@tirth.com', passHash, 'admin', 1, new Date().toISOString()]
-    );
+  // Optional admin seed: only when ADMIN_PASSWORD is set in the environment.
+  // No password is hard-coded in the source code.
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@tirth.com').toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (adminPassword) {
+    const users = await dbQuery<{ cnt: string | number }>('SELECT COUNT(*) as cnt FROM users WHERE email = ?', [adminEmail]);
+    if (Number(users[0]?.cnt || 0) === 0) {
+      const passHash = bcrypt.hashSync(adminPassword, bcrypt.genSaltSync(10));
+      await dbRun(
+        `INSERT INTO users (id, name, email, password_hash, role, is_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ['usr_admin_tirth', 'Tirth Kapatel', adminEmail, passHash, 'admin', 1, new Date().toISOString()]
+      );
+    }
   }
 
   // Pre-seed College Analytics Demo Dataset
@@ -354,7 +364,7 @@ export async function initTables() {
         'demo',
         'college_analytics',
         JSON.stringify(collegeSchema),
-        'usr_admin_tirth',
+        'usr_demo_system',
         105,
         new Date().toISOString()
       ]
@@ -368,7 +378,7 @@ export async function initTables() {
   if (dashCount === 0) {
     const sampleDashboard = {
       id: 'dash_default_1',
-      user_id: 'usr_admin_tirth',
+      user_id: 'usr_demo_system',
       title: 'College Academic & Placement Overview',
       description: 'Key performance indicators for student marks, attendance, department metrics, and placement rates.',
       layout_json: JSON.stringify([

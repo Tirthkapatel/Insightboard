@@ -3,10 +3,37 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { google } from 'googleapis';
 import disposableDomains from 'disposable-email-domains';
+import crypto from 'crypto';
 import { dbQuery, dbRun, getDb, saveDb } from './db.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'insightboard_super_secret_jwt_key_2026';
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'insightboard_super_secret_refresh_key_2026';
+
+// Email is "configured" only when all three Gmail OAuth values are present.
+// When email is NOT configured the app runs in demo mode: the OTP is shown on
+// screen so a classroom/viva demo still works. The moment the Gmail env vars
+// are set, demo mode switches off automatically and the OTP is only emailed.
+export function isEmailConfigured(): boolean {
+  return Boolean(process.env.CLIENT_ID && process.env.CLIENT_SECRET && process.env.REFRESH_TOKEN);
+}
+export function isDemoOtpMode(): boolean {
+  return !isEmailConfigured() || process.env.DEV_MODE === 'true';
+}
+
+// Cryptographically secure 6-digit OTP (never Math.random).
+function generateOtpCode(): string {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+// OTPs are stored hashed, never in plain text, so a database leak does not
+// reveal live codes.
+function hashOtp(code: string): string {
+  return crypto.createHash('sha256').update(code.trim()).digest('hex');
+}
+function otpMatches(code: string, storedHash: string): boolean {
+  const a = Buffer.from(hashOtp(code));
+  const b = Buffer.from(storedHash);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 // Gmail API OAuth2 setup
 function getGmailClient() {
@@ -202,28 +229,38 @@ export async function signupHandler(req: Request, res: Response): Promise<any> {
       );
     }
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = generateOtpCode();
     const otpId = `otp_${Date.now()}`;
     const expiresAt = Date.now() + 10 * 60 * 1000;
 
     await dbRun(
       'INSERT INTO otps (id, email, code, expires_at, attempts, used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [otpId, normalizedEmail, otpCode, expiresAt, 0, 0, new Date().toISOString()]
+      [otpId, normalizedEmail, hashOtp(otpCode), expiresAt, 0, 0, new Date().toISOString()]
     );
 
     saveDb();
 
     const sentViaGmail = await sendOtpEmail(normalizedEmail, otpCode);
 
-    console.log(`[API POST /api/auth/signup] 201 Success for ${normalizedEmail} (OTP: ${otpCode})`);
+    console.log('[API POST /api/auth/signup] OTP generated for ' + normalizedEmail);
 
-    const isDevMode = process.env.DEV_MODE === 'true';
-
+    const demoMode = isDemoOtpMode();
+    if (!sentViaGmail && !demoMode) {
+      return res.status(502).json({
+        error: 'Account created, but the OTP email could not be sent. Please use Resend OTP in a moment.',
+        email: normalizedEmail,
+        sentViaGmail,
+        demoMode: false
+      });
+    }
     return res.status(201).json({
-      message: 'Account created! Please check your email for the 6-digit OTP verification code.',
+      message: demoMode
+        ? 'Account created! Demo mode: email is not configured, so your OTP is shown on screen.'
+        : 'Account created! Please check your email for the 6-digit OTP verification code.',
       email: normalizedEmail,
       sentViaGmail,
-      devOtpCode: isDevMode ? otpCode : undefined
+      demoMode,
+      devOtpCode: demoMode ? otpCode : undefined
     });
   } catch (err: any) {
     console.error('[API POST /api/auth/signup] 500 Error:', err);
@@ -263,27 +300,30 @@ export async function resendOtpHandler(req: Request, res: Response): Promise<any
       return res.status(429).json({ error: err });
     }
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = generateOtpCode();
     const otpId = `otp_${Date.now()}`;
     const expiresAt = Date.now() + 10 * 60 * 1000;
 
     await dbRun(
       'INSERT INTO otps (id, email, code, expires_at, attempts, used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [otpId, normalizedEmail, otpCode, expiresAt, 0, 0, new Date().toISOString()]
+      [otpId, normalizedEmail, hashOtp(otpCode), expiresAt, 0, 0, new Date().toISOString()]
     );
 
     saveDb();
 
     const sentViaGmail = await sendOtpEmail(normalizedEmail, otpCode);
 
-    console.log(`[API POST /api/auth/resend-otp] 200 Success for ${normalizedEmail} (New OTP: ${otpCode})`);
+    console.log('[API POST /api/auth/resend-otp] OTP generated for ' + normalizedEmail);
 
-    const isDevMode = process.env.DEV_MODE === 'true';
-
+    const demoMode = isDemoOtpMode();
+    if (!sentViaGmail && !demoMode) {
+      return res.status(502).json({ error: 'The OTP email could not be sent. Please try again in a moment.', sentViaGmail, demoMode: false });
+    }
     return res.status(200).json({
-      message: 'A new 6-digit verification code has been sent.',
+      message: demoMode ? 'Demo mode: your new OTP is shown on screen.' : 'A new 6-digit verification code has been sent.',
       sentViaGmail,
-      devOtpCode: isDevMode ? otpCode : undefined
+      demoMode,
+      devOtpCode: demoMode ? otpCode : undefined
     });
   } catch (err: any) {
     console.error('[API POST /api/auth/resend-otp] 500 Error:', err);
@@ -338,13 +378,13 @@ export async function verifyOtpHandler(req: Request, res: Response): Promise<any
       return res.status(400).json({ error: err });
     }
 
-    if (code.trim() !== expectedCode) {
+    if (!otpMatches(code, expectedCode)) {
       const newAttempts = attempts + 1;
       await dbRun('UPDATE otps SET attempts = ? WHERE id = ?', [newAttempts, otpId]);
       saveDb();
       const remaining = 5 - newAttempts;
       const err = `Incorrect OTP code. You have ${remaining} attempt(s) remaining.`;
-      console.warn(`[API POST /api/auth/verify-otp] 400 Mismatch Error for ${normalizedEmail}: Entered '${code.trim()}', Expected '${expectedCode}'`);
+      console.warn('[API POST /api/auth/verify-otp] 400 Mismatch Error for ' + normalizedEmail);
       return res.status(400).json({ error: err });
     }
 
@@ -504,26 +544,29 @@ export async function forgotPasswordHandler(req: Request, res: Response): Promis
       });
     }
 
-    const resetOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const resetOtp = generateOtpCode();
     const otpId = `otp_reset_${Date.now()}`;
     const expiresAt = Date.now() + 10 * 60 * 1000;
 
     await dbRun(
       'INSERT INTO otps (id, email, code, expires_at, attempts, used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [otpId, normalizedEmail, resetOtp, expiresAt, 0, 0, new Date().toISOString()]
+      [otpId, normalizedEmail, hashOtp(resetOtp), expiresAt, 0, 0, new Date().toISOString()]
     );
     saveDb();
 
     const sentViaGmail = await sendOtpEmail(normalizedEmail, resetOtp);
 
-    console.log(`[API POST /api/auth/forgot-password] 200 Success for ${normalizedEmail} (Reset OTP: ${resetOtp})`);
+    console.log('[API POST /api/auth/forgot-password] OTP generated for ' + normalizedEmail);
 
-    const isDevMode = process.env.DEV_MODE === 'true';
-
+    const demoMode = isDemoOtpMode();
+    if (!sentViaGmail && !demoMode) {
+      return res.status(502).json({ error: 'The reset email could not be sent. Please try again in a moment.', sentViaGmail, demoMode: false });
+    }
     return res.status(200).json({
-      message: 'Password reset OTP code generated.',
+      message: demoMode ? 'Demo mode: your reset OTP is shown on screen.' : 'Password reset OTP code sent to your email.',
       sentViaGmail,
-      devOtpCode: isDevMode ? resetOtp : undefined
+      demoMode,
+      devOtpCode: demoMode ? resetOtp : undefined
     });
   } catch (err: any) {
     console.error('[API POST /api/auth/forgot-password] 500 Error:', err);
@@ -571,8 +614,8 @@ export async function resetPasswordHandler(req: Request, res: Response): Promise
     const expectedCode = otp.code;
     const expiresAt = Number(otp.expires_at);
 
-    if (Date.now() > expiresAt || code.trim() !== expectedCode) {
-      const err = `Invalid or expired OTP code. Entered '${code.trim()}', Expected '${expectedCode}'`;
+    if (Date.now() > expiresAt || !otpMatches(code, expectedCode)) {
+      const err = 'Invalid or expired OTP code.';
       console.warn('[API POST /api/auth/reset-password] 400 Code Mismatch Error:', err);
       return res.status(400).json({ error: 'Invalid or expired OTP code.' });
     }
@@ -738,19 +781,20 @@ export async function inviteUserHandler(req: Request, res: Response): Promise<an
       `  <h2 style="color: #4f46e5;">Welcome to InsightBoard!</h2>`,
       `  <p>An administrator has invited you to join the platform as a <strong>${role.toUpperCase()}</strong>.</p>`,
       `  <p>Click the button below to create your account and access the dashboards.</p>`,
-      `  <a href="http://localhost:3000/" style="display: inline-block; padding: 10px 20px; background-color: #4f46e5; color: white; text-decoration: none; border-radius: 5px; margin-top: 15px;">Accept Invite & Signup</a>`,
+      `  <a href="${process.env.APP_URL || 'http://localhost:3000'}/" style="display: inline-block; padding: 10px 20px; background-color: #4f46e5; color: white; text-decoration: none; border-radius: 5px; margin-top: 15px;">Accept Invite & Signup</a>`,
       `</div>`
     ];
 
     const encodedMessage = Buffer.from(messageLines.join('\r\n')).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     
     const gmail = getGmailClient();
-    if (gmail) {
-      await gmail.users.messages.send({
-        userId: 'me',
-        requestBody: { raw: encodedMessage },
-      });
+    if (!gmail) {
+      return res.status(201).json({ message: 'Invite saved. Email is not configured (demo mode), so no invite email was sent.', demoMode: true });
     }
+    await gmail.users.messages.send({
+      userId: 'me',
+      requestBody: { raw: encodedMessage },
+    });
 
     return res.status(201).json({ message: 'Invite sent successfully.' });
   } catch (err) {

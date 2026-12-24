@@ -102,7 +102,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     if (res.success) {
       setSuccessMsg('A fresh verification OTP code has been sent.');
       if (res.devOtpCode) {
-        setDevNotice(`[Development Notice] Your new OTP code is: ${res.devOtpCode}`);
+        setDevNotice(`Demo mode (email not configured) - your new OTP is: ${res.devOtpCode}`);
       }
     } else {
       setError(res.error || 'Failed to resend OTP.');
@@ -121,7 +121,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setMode('reset');
       setSuccessMsg('OTP code sent for password reset. Enter code and new password.');
       if (res.devOtpCode) {
-        setDevNotice(`[Development Notice] Reset OTP: ${res.devOtpCode}`);
+        setDevNotice(`Demo mode (email not configured) - reset OTP: ${res.devOtpCode}`);
       }
     } else {
       setError(res.error || 'Failed to send password reset code.');

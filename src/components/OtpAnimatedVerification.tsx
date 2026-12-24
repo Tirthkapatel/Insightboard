@@ -156,15 +156,8 @@ export const OtpAnimatedVerification: React.FC<OtpAnimatedVerificationProps> = (
           >
             {/* Header */}
             <div>
-              <motion.h3
-                className="text-xl font-bold text-white tracking-tight"
-                initial={{ opacity: 0, y: -5 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                {modeLabel}
-              </motion.h3>
               <p className="text-xs text-slate-400 mt-1.5">
-                Verification code sent to <span className="text-indigo-300 font-medium">{email}</span>
+                Verification code for <span className="text-indigo-300 font-medium">{email}</span>
               </p>
             </div>
             
@@ -403,14 +396,6 @@ export const OtpAnimatedVerification: React.FC<OtpAnimatedVerificationProps> = (
 
             {/* Success Heading & Subtitle */}
             <div className="space-y-1">
-              <motion.h3
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.15, duration: 0.3 }}
-                className="text-xl font-bold text-white tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-indigo-200 to-indigo-400"
-              >
-                Verified successfully
-              </motion.h3>
               <motion.p
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}

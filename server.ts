@@ -5,7 +5,7 @@ import cors from 'cors';
 import path from 'path';
 import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
-import { dbQuery, dbRun, getDb, saveDb } from './src/server/db.js';
+import { dbQuery, dbRun, getDb, saveDb, getDbMode } from './src/server/db.js';
 import {
   signupHandler,
   inviteUserHandler,
@@ -16,7 +16,9 @@ import {
   resetPasswordHandler,
   logoutAllDevicesHandler,
   deleteAccountHandler,
-  meHandler
+  meHandler,
+  isEmailConfigured,
+  isDemoOtpMode
 } from './src/server/auth.js';
 import { processCsvUpload } from './src/server/dataSourceService.js';
 import { executeDynamicQuery, autoSuggestChart } from './src/server/queryEngine.js';
@@ -39,11 +41,13 @@ function getAuthUser(req: express.Request): { userId: string; email: string; rol
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Allow cross-origin requests from Firebase or other frontend hosting
+  // origin: true reflects the caller's origin. '*' cannot be used together
+  // with credentials: true (browsers reject that combination).
   app.use(cors({
-    origin: '*',
+    origin: true,
     credentials: true,
   }));
 
@@ -62,7 +66,14 @@ async function startServer() {
 
   // Healthcheck
   app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', app: 'InsightBoard BI Dashboard', time: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      app: 'InsightBoard BI Dashboard',
+      time: new Date().toISOString(),
+      database: getDbMode(),
+      emailConfigured: isEmailConfigured(),
+      demoOtpMode: isDemoOtpMode()
+    });
   });
 
   // Auth Routes
@@ -95,8 +106,8 @@ async function startServer() {
         row_count: number;
         created_at: string;
       }>(
-        'SELECT id, name, type, table_name, schema_json, user_id, row_count, created_at FROM data_sources WHERE user_id = ? ORDER BY created_at DESC',
-        [authUser.userId]
+        'SELECT id, name, type, table_name, schema_json, user_id, row_count, created_at FROM data_sources WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC',
+        [authUser.userId, 'usr_demo_system']
       );
 
       const dataSources = dsRes.map((row) => ({
@@ -214,7 +225,7 @@ async function startServer() {
 
       if (dsCheck && dsCheck.length > 0) {
         const ownerId = dsCheck[0].user_id;
-        if (ownerId && ownerId !== authUser.userId) {
+        if (ownerId && ownerId !== authUser.userId && ownerId !== 'usr_demo_system') {
           // Check if user is an invited viewer on a dashboard owned by ownerId
           const shareCheck = await dbQuery<{ id: string }>(
             `
@@ -271,6 +282,17 @@ async function startServer() {
         authUser.userId
       ]);
 
+      const demoRes = await dbQuery<any>(
+        'SELECT id, user_id, title, description, layout_json, created_at, updated_at FROM dashboards WHERE user_id = ?',
+        ['usr_demo_system']
+      );
+      const demoDashboards = demoRes.map((row: any) => ({
+        id: row.id, userId: row.user_id, title: row.title, description: row.description,
+        charts: JSON.parse(row.layout_json), createdAt: row.created_at, updatedAt: row.updated_at,
+        isShared: true, isOwner: false, permission: 'viewer' as const,
+        ownerName: 'InsightBoard Demo', ownerEmail: ''
+      }));
+
       const ownDashboards = ownRes.map((row) => ({
         id: row.id,
         userId: row.user_id,
@@ -326,7 +348,7 @@ async function startServer() {
       const ownIds = new Set(ownDashboards.map((d) => d.id));
       const filteredShared = sharedDashboards.filter((d) => !ownIds.has(d.id));
 
-      const dashboards = [...ownDashboards, ...filteredShared];
+      const dashboards = [...ownDashboards, ...demoDashboards, ...filteredShared];
 
       return res.json({ dashboards });
     } catch (err) {
@@ -597,6 +619,9 @@ async function startServer() {
       const distPath = path.join(process.cwd(), 'dist');
       app.use(express.static(distPath));
       app.get('*', (req, res) => {
+        if (req.path.startsWith('/api/')) {
+          return res.status(404).json({ error: 'API route not found.' });
+        }
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }
@@ -620,10 +645,17 @@ if (!process.env.VERCEL) {
 }
 
 // For Vercel Serverless Function, export a top-level async handler that initializes the app
-let appInstance: express.Express;
+let appPromise: Promise<express.Express> | null = null;
 export default async function vercelHandler(req: any, res: any) {
-  if (!appInstance) {
-    appInstance = (await startServer()) as express.Express;
+  try {
+    if (!appPromise) {
+      appPromise = startServer() as Promise<express.Express>;
+    }
+    const app = await appPromise;
+    return app(req, res);
+  } catch (err) {
+    appPromise = null;
+    console.error('Serverless handler error:', err);
+    return res.status(500).json({ error: 'Server failed to start. Please check the server logs.' });
   }
-  return appInstance(req, res);
 }
