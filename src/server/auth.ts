@@ -168,7 +168,7 @@ This code will expire in 10 minutes. If you did not request this, please ignore 
 Best regards,
 InsightBoard Security Team
   `.trim();
-  const digits = otpCode.split('').map((d) => `<span style="display:inline-block;width:44px;height:56px;line-height:56px;margin:0 4px;background:#14142b;border:1px solid #2e2e5c;border-radius:12px;font-size:28px;font-weight:700;color:#ffffff;text-align:center;">${d}</span>`).join('');
+  const digits = otpCode.split('').map((d) => `<span style="display:inline-block;width:38px;height:50px;line-height:50px;margin:0 3px;background:#14142b;border:1px solid #2e2e5c;border-radius:12px;font-size:24px;font-weight:700;color:#ffffff;text-align:center;">${d}</span>`).join('');
   const htmlBody = `<!DOCTYPE html>
 <html><body style="margin:0;padding:0;background:#070714;font-family:Arial,Helvetica,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#070714;padding:40px 16px;"><tr><td align="center">
@@ -182,7 +182,7 @@ InsightBoard Security Team
 <div style="font-size:22px;font-weight:700;color:#ffffff;">${kind === 'reset' ? 'Reset your password' : 'Verify your email'}</div>
 <p style="margin:14px 0 0;font-size:15px;line-height:1.6;color:#b9b9d6;">${kind === 'reset' ? 'Use the code below to set a new password for your account.' : 'Use the code below to complete your verification.'} It expires in <b style="color:#ffffff;">10 minutes</b>.</p>
 </td></tr>
-<tr><td style="padding:28px 40px 6px;text-align:center;">${digits}</td></tr>
+<tr><td style="padding:28px 16px 6px;text-align:center;white-space:nowrap;">${digits}</td></tr>
 <tr><td style="padding:18px 40px 0;text-align:center;">
 <p style="margin:0;font-size:13px;line-height:1.6;color:#8b8bb5;">Did not request this code? You can safely ignore this email. Never share this code with anyone, InsightBoard will never ask for it.</p>
 </td></tr>
