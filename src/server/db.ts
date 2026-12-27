@@ -331,6 +331,7 @@ export async function initTables() {
     }
   }
 
+
   // Pre-seed College Analytics Demo Dataset
   const analyticsRows = await dbQuery<{ cnt: string | number }>('SELECT COUNT(*) as cnt FROM college_analytics');
   const recordCount = Number(analyticsRows[0]?.cnt || 0);
@@ -461,6 +462,37 @@ export async function initTables() {
       ]
     );
   }
+
+  // Viva demo account: re-created on every cold start so it is always
+  // available even on the temporary SQLite database. Only the bcrypt
+  // hash is stored here, never the plain password.
+  const demoEmail = 'kunalpatel@insightboard.com';
+  const demoUser = await dbQuery<{ id: string }>('SELECT id FROM users WHERE email = ?', [demoEmail]);
+  if (demoUser.length === 0) {
+    await dbRun(
+      `INSERT INTO users (id, name, email, password_hash, role, is_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ['usr_kunal_patel', 'Kunal Patel', demoEmail, '$2b$10$tIsS80L0gnktobz4ZCSOOOfAJ8IIT/j57wZb3HA9sb4vu.sP.JuXa', 'admin', 1, new Date().toISOString()]
+    );
+  }
+  // Give the demo account ownership of the seeded dataset and dashboard
+  // so everything shows up right after login.
+  await dbRun("UPDATE data_sources SET user_id = 'usr_kunal_patel' WHERE id = 'ds_college_analytics'");
+  await dbRun("UPDATE dashboards SET user_id = 'usr_kunal_patel' WHERE id = 'dash_default_1'");
+  const extraDash = await dbQuery<{ cnt: string | number }>("SELECT COUNT(*) as cnt FROM dashboards WHERE id = 'dash_placement_2'");
+  if (Number(extraDash[0]?.cnt || 0) === 0) {
+    const layout2 = JSON.stringify([
+      { id: 'chart_5', title: 'Students by Department', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_college_analytics', tableName: 'college_analytics', xAxis: 'department', yAxis: 'student_id', aggregation: 'COUNT', filters: [], chartType: 'bar', sortOrder: 'DESC', limit: 10 } },
+      { id: 'chart_6', title: 'Average Attendance by Department', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_college_analytics', tableName: 'college_analytics', xAxis: 'department', yAxis: 'attendance_percentage', aggregation: 'AVG', filters: [], chartType: 'bar', sortOrder: 'DESC', limit: 10 } },
+      { id: 'chart_7', title: 'Placement by Graduation Year', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_college_analytics', tableName: 'college_analytics', xAxis: 'graduation_year', yAxis: 'student_id', aggregation: 'COUNT', filters: [], chartType: 'line', limit: 10 } },
+      { id: 'chart_8', title: 'Gender Distribution', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_college_analytics', tableName: 'college_analytics', xAxis: 'gender', yAxis: 'student_id', aggregation: 'COUNT', filters: [], chartType: 'pie', limit: 10 } }
+    ]);
+    await dbRun(
+      `INSERT INTO dashboards (id, user_id, title, description, layout_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ['dash_placement_2', 'usr_kunal_patel', 'Placement & Attendance Insights', 'Department-wise student strength, attendance averages, placement trend by graduation year and gender distribution.', layout2, new Date().toISOString(), new Date().toISOString()]
+    );
+  }
+
+
   tablesInitialized = true;
 }
 
