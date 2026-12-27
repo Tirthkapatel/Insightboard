@@ -156,10 +156,10 @@ async function sendEmail(recipientEmail: string, subject: string, textBody: stri
 
 // Send the 6-digit OTP to the user's email.
 async function sendOtpEmail(recipientEmail: string, otpCode: string): Promise<boolean> {
-  const messageBody = `
+  const textBody = `
 Hello,
 
-Your verification code for InsightBoard Business Intelligence is:
+Your verification code for InsightBoard is:
 
       ${otpCode}
 
@@ -168,7 +168,33 @@ This code will expire in 10 minutes. If you did not request this, please ignore 
 Best regards,
 InsightBoard Security Team
   `.trim();
-  return sendEmail(recipientEmail, 'Your InsightBoard Verification OTP Code', messageBody);
+  const digits = otpCode.split('').map((d) => `<span style="display:inline-block;width:44px;height:56px;line-height:56px;margin:0 4px;background:#14142b;border:1px solid #2e2e5c;border-radius:12px;font-size:28px;font-weight:700;color:#ffffff;text-align:center;">${d}</span>`).join('');
+  const htmlBody = `<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#070714;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#070714;padding:40px 16px;"><tr><td align="center">
+<table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;background:#0d0d20;border:1px solid #23234a;border-radius:20px;overflow:hidden;">
+<tr><td style="padding:36px 40px 8px;text-align:center;">
+<div style="display:inline-block;width:56px;height:56px;line-height:56px;background:#6d28ff;border-radius:16px;font-size:26px;font-weight:800;color:#ffffff;">IB</div>
+<div style="margin-top:16px;font-size:26px;font-weight:800;color:#ffffff;">Insight<span style="color:#9d7bff;">Board</span></div>
+<div style="margin-top:6px;font-size:13px;letter-spacing:2px;color:#8b8bb5;">BUSINESS INTELLIGENCE</div>
+</td></tr>
+<tr><td style="padding:24px 40px 0;text-align:center;">
+<div style="font-size:22px;font-weight:700;color:#ffffff;">Verify your email</div>
+<p style="margin:14px 0 0;font-size:15px;line-height:1.6;color:#b9b9d6;">Use the code below to complete your verification. It expires in <b style="color:#ffffff;">10 minutes</b>.</p>
+</td></tr>
+<tr><td style="padding:28px 40px 6px;text-align:center;">${digits}</td></tr>
+<tr><td style="padding:18px 40px 0;text-align:center;">
+<p style="margin:0;font-size:13px;line-height:1.6;color:#8b8bb5;">Did not request this code? You can safely ignore this email. Never share this code with anyone, InsightBoard will never ask for it.</p>
+</td></tr>
+<tr><td style="padding:30px 40px 36px;text-align:center;border-top:1px solid #1c1c3d;margin-top:24px;">
+<div style="font-size:13px;color:#8b8bb5;">InsightBoard Security Team</div>
+<div style="margin-top:6px;font-size:12px;color:#5d5d85;">insightboard.web.app</div>
+</td></tr>
+</table>
+<div style="margin-top:18px;font-size:12px;color:#5d5d85;">This is an automated message, please do not reply.</div>
+</td></tr></table>
+</body></html>`;
+  return sendEmail(recipientEmail, `${otpCode} is your InsightBoard verification code`, textBody, htmlBody);
 }
 
 // Check password strength: min 8 chars, 1 number, 1 special character
