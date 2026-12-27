@@ -95,13 +95,13 @@ function getSmtpTransporter(): Transporter | null {
   return smtpTransporter;
 }
 
-async function sendViaSmtp(recipientEmail: string, subject: string, textBody: string, htmlBody?: string): Promise<boolean> {
+async function sendViaSmtp(recipientEmail: string, subject: string, textBody: string, htmlBody?: string, senderName = 'InsightBoard'): Promise<boolean> {
   const transporter = getSmtpTransporter();
   if (!transporter) return false;
   const senderEmail = process.env.SENDER_EMAIL || process.env.SMTP_USER;
   try {
     await transporter.sendMail({
-      from: `InsightBoard <${senderEmail}>`,
+      from: `${senderName} <${senderEmail}>`,
       to: recipientEmail,
       subject,
       text: textBody,
@@ -116,12 +116,12 @@ async function sendViaSmtp(recipientEmail: string, subject: string, textBody: st
   }
 }
 
-async function sendViaGmailApi(recipientEmail: string, subject: string, textBody: string, htmlBody?: string): Promise<boolean> {
+async function sendViaGmailApi(recipientEmail: string, subject: string, textBody: string, htmlBody?: string, senderName = 'InsightBoard'): Promise<boolean> {
   const gmail = getGmailClient();
   if (!gmail) return false;
   const senderEmail = process.env.SENDER_EMAIL || 'no-reply@insightboard.app';
   const str = [
-    `From: InsightBoard <${senderEmail}>`,
+    `From: ${senderName} <${senderEmail}>`,
     `To: ${recipientEmail}`,
     `Subject: ${subject}`,
     `Content-Type: ${htmlBody ? 'text/html' : 'text/plain'}; charset=utf-8`,
@@ -147,19 +147,19 @@ async function sendViaGmailApi(recipientEmail: string, subject: string, textBody
   }
 }
 
-async function sendEmail(recipientEmail: string, subject: string, textBody: string, htmlBody?: string): Promise<boolean> {
-  if (isSmtpConfigured()) return sendViaSmtp(recipientEmail, subject, textBody, htmlBody);
-  if (isGmailApiConfigured()) return sendViaGmailApi(recipientEmail, subject, textBody, htmlBody);
+async function sendEmail(recipientEmail: string, subject: string, textBody: string, htmlBody?: string, senderName = 'InsightBoard'): Promise<boolean> {
+  if (isSmtpConfigured()) return sendViaSmtp(recipientEmail, subject, textBody, htmlBody, senderName);
+  if (isGmailApiConfigured()) return sendViaGmailApi(recipientEmail, subject, textBody, htmlBody, senderName);
   console.warn('[Email] No email configured (set SMTP_USER + SMTP_PASS for real OTP email). Nothing was sent.');
   return false;
 }
 
 // Send the 6-digit OTP to the user's email.
-async function sendOtpEmail(recipientEmail: string, otpCode: string): Promise<boolean> {
+async function sendOtpEmail(recipientEmail: string, otpCode: string, kind: 'verify' | 'reset' = 'verify'): Promise<boolean> {
   const textBody = `
 Hello,
 
-Your verification code for InsightBoard is:
+${kind === 'reset' ? 'Your password reset code for InsightBoard is:' : 'Your verification code for InsightBoard is:'}
 
       ${otpCode}
 
@@ -179,8 +179,8 @@ InsightBoard Security Team
 <div style="margin-top:6px;font-size:13px;letter-spacing:2px;color:#8b8bb5;">BUSINESS INTELLIGENCE</div>
 </td></tr>
 <tr><td style="padding:24px 40px 0;text-align:center;">
-<div style="font-size:22px;font-weight:700;color:#ffffff;">Verify your email</div>
-<p style="margin:14px 0 0;font-size:15px;line-height:1.6;color:#b9b9d6;">Use the code below to complete your verification. It expires in <b style="color:#ffffff;">10 minutes</b>.</p>
+<div style="font-size:22px;font-weight:700;color:#ffffff;">${kind === 'reset' ? 'Reset your password' : 'Verify your email'}</div>
+<p style="margin:14px 0 0;font-size:15px;line-height:1.6;color:#b9b9d6;">${kind === 'reset' ? 'Use the code below to set a new password for your account.' : 'Use the code below to complete your verification.'} It expires in <b style="color:#ffffff;">10 minutes</b>.</p>
 </td></tr>
 <tr><td style="padding:28px 40px 6px;text-align:center;">${digits}</td></tr>
 <tr><td style="padding:18px 40px 0;text-align:center;">
@@ -194,7 +194,7 @@ InsightBoard Security Team
 <div style="margin-top:18px;font-size:12px;color:#5d5d85;">This is an automated message, please do not reply.</div>
 </td></tr></table>
 </body></html>`;
-  return sendEmail(recipientEmail, `${otpCode} is your InsightBoard verification code`, textBody, htmlBody);
+  return sendEmail(recipientEmail, kind === 'reset' ? `${otpCode} is your InsightBoard password reset code` : `${otpCode} is your InsightBoard verification code`, textBody, htmlBody, kind === 'reset' ? 'InsightBoard Security' : 'InsightBoard');
 }
 
 // Check password strength: min 8 chars, 1 number, 1 special character
@@ -634,7 +634,7 @@ export async function forgotPasswordHandler(req: Request, res: Response): Promis
     );
     saveDb();
 
-    const emailSent = await sendOtpEmail(normalizedEmail, resetOtp);
+    const emailSent = await sendOtpEmail(normalizedEmail, resetOtp, 'reset');
 
     console.log('[API POST /api/auth/forgot-password] OTP generated for ' + normalizedEmail);
 
