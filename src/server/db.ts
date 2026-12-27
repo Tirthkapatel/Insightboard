@@ -493,6 +493,63 @@ export async function initTables() {
   }
 
 
+
+  // Extra viva datasets: sales + HR, seeded once per cold start.
+  await dbRun(`CREATE TABLE IF NOT EXISTS sales_analytics (
+    order_id INTEGER PRIMARY KEY, product TEXT NOT NULL, category TEXT NOT NULL,
+    region TEXT NOT NULL, sales_amount REAL NOT NULL, quantity INTEGER NOT NULL,
+    order_month TEXT NOT NULL, salesperson TEXT NOT NULL)`);
+  const salesCount = await dbQuery<{ cnt: string | number }>('SELECT COUNT(*) as cnt FROM sales_analytics');
+  if (Number(salesCount[0]?.cnt || 0) === 0) {
+    const products: Array<[string, string, number]> = [
+      ['Laptop Pro 14', 'Electronics', 74999], ['Wireless Headphones', 'Electronics', 4999],
+      ['Smart Watch Series 8', 'Electronics', 29999], ['Office Chair Ergo', 'Furniture', 12999],
+      ['Standing Desk', 'Furniture', 24999], ['Cotton T-Shirt Pack', 'Clothing', 1499],
+      ['Running Shoes Air', 'Clothing', 5999], ['Coffee Maker Deluxe', 'Home Appliances', 8999],
+      ['Air Purifier HEPA', 'Home Appliances', 15999], ['Tablet Tab S9', 'Electronics', 42999]
+    ];
+    const regions = ['North', 'South', 'East', 'West', 'Central'];
+    const months = ['2026-01','2026-02','2026-03','2026-04','2026-05','2026-06','2026-07','2026-08','2026-09','2026-10','2026-11','2026-12'];
+    const sellers = ['Priya Sharma', 'Rahul Verma', 'Sneha Patel', 'Amit Kumar', 'Kavya Nair'];
+    let oid = 1;
+    for (const month of months) {
+      for (let i = 0; i < 10; i++) {
+        const [product, category, price] = products[(oid + i) % products.length];
+        const qty = 1 + ((oid * 7 + i * 3) % 12);
+        await dbRun('INSERT INTO sales_analytics (order_id, product, category, region, sales_amount, quantity, order_month, salesperson) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [oid, product, category, regions[(oid + i) % regions.length], price * qty, qty, month, sellers[(oid + i) % sellers.length]]);
+        oid++;
+      }
+    }
+  }
+  const salesDs = await dbQuery<{ cnt: string | number }>("SELECT COUNT(*) as cnt FROM data_sources WHERE id = 'ds_sales_analytics'");
+  if (Number(salesDs[0]?.cnt || 0) === 0) {
+    const schema = [
+      { name: 'order_id', type: 'number', sampleValues: [1, 2, 3], uniqueCount: 120 },
+      { name: 'product', type: 'category', sampleValues: ['Laptop Pro 14', 'Smart Watch Series 8'], uniqueCount: 10 },
+      { name: 'category', type: 'category', sampleValues: ['Electronics', 'Furniture', 'Clothing'], uniqueCount: 4 },
+      { name: 'region', type: 'category', sampleValues: ['North', 'South', 'West'], uniqueCount: 5 },
+      { name: 'sales_amount', type: 'number', sampleValues: [74999, 149970], uniqueCount: 110 },
+      { name: 'quantity', type: 'number', sampleValues: [1, 5, 12], uniqueCount: 12 },
+      { name: 'order_month', type: 'category', sampleValues: ['2026-01', '2026-06'], uniqueCount: 12 },
+      { name: 'salesperson', type: 'category', sampleValues: ['Priya Sharma', 'Rahul Verma'], uniqueCount: 5 }
+    ];
+    await dbRun('INSERT INTO data_sources (id, name, type, table_name, schema_json, user_id, row_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      ['ds_sales_analytics', 'Retail Sales Analytics 2026', 'demo', 'sales_analytics', JSON.stringify(schema), 'usr_kunal_patel', 120, new Date().toISOString()]);
+  }
+  const salesDash = await dbQuery<{ cnt: string | number }>("SELECT COUNT(*) as cnt FROM dashboards WHERE id = 'dash_sales_3'");
+  if (Number(salesDash[0]?.cnt || 0) === 0) {
+    const layout3 = JSON.stringify([
+      { id: 'chart_9', title: 'Monthly Revenue Trend 2026', gridSpan: 'full', queryConfig: { dataSourceId: 'ds_sales_analytics', tableName: 'sales_analytics', xAxis: 'order_month', yAxis: 'sales_amount', aggregation: 'SUM', filters: [], chartType: 'line', sortOrder: 'ASC', limit: 12 } },
+      { id: 'chart_10', title: 'Revenue by Category', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_sales_analytics', tableName: 'sales_analytics', xAxis: 'category', yAxis: 'sales_amount', aggregation: 'SUM', filters: [], chartType: 'pie', limit: 10 } },
+      { id: 'chart_11', title: 'Revenue by Region', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_sales_analytics', tableName: 'sales_analytics', xAxis: 'region', yAxis: 'sales_amount', aggregation: 'SUM', filters: [], chartType: 'bar', sortOrder: 'DESC', limit: 10 } },
+      { id: 'chart_12', title: 'Top Salespersons by Revenue', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_sales_analytics', tableName: 'sales_analytics', xAxis: 'salesperson', yAxis: 'sales_amount', aggregation: 'SUM', filters: [], chartType: 'bar', sortOrder: 'DESC', limit: 10 } },
+      { id: 'chart_13', title: 'Units Sold by Product', gridSpan: 'half', queryConfig: { dataSourceId: 'ds_sales_analytics', tableName: 'sales_analytics', xAxis: 'product', yAxis: 'quantity', aggregation: 'SUM', filters: [], chartType: 'bar', sortOrder: 'DESC', limit: 10 } }
+    ]);
+    await dbRun('INSERT INTO dashboards (id, user_id, title, description, layout_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['dash_sales_3', 'usr_kunal_patel', 'Retail Sales Performance 2026', 'Monthly revenue trend, category and region split, top salespersons and best-selling products for FY 2026.', layout3, new Date().toISOString(), new Date().toISOString()]);
+  }
+
   tablesInitialized = true;
 }
 
