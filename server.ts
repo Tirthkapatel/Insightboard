@@ -50,6 +50,10 @@ async function startServer() {
     'https://insightboard.vercel.app',
     'https://insightboard-app.web.app',
     'https://insightboard-app.firebaseapp.com',
+    'https://insightboard.web.app',
+    'https://insightboard.firebaseapp.com',
+    'https://insightboard-5128b.web.app',
+    'https://insightboard-5128b.firebaseapp.com',
     'http://localhost:3000',
     'http://localhost:5173',
   ];
