@@ -168,9 +168,9 @@ This code will expire in 10 minutes. If you did not request this, please ignore 
 Best regards,
 InsightBoard Security Team
   `.trim();
-  const digits = otpCode.split('').map((d) => `<span style="display:inline-block;width:38px;height:50px;line-height:50px;margin:0 3px;background:#14142b;border:1px solid #2e2e5c;border-radius:12px;font-size:24px;font-weight:700;color:#ffffff;text-align:center;">${d}</span>`).join('');
+  const digits = `<table role="presentation" cellpadding="0" cellspacing="6" align="center" style="margin:0 auto;"><tr>${otpCode.split('').map((d) => `<td width="40" height="52" align="center" valign="middle" style="width:40px;height:52px;background:#14142b;border:1px solid #2e2e5c;border-radius:12px;font-size:24px;font-weight:700;color:#ffffff;font-family:Arial,Helvetica,sans-serif;">${d}</td>`).join('')}</tr></table>`;
   const htmlBody = `<!DOCTYPE html>
-<html><body style="margin:0;padding:0;background:#070714;font-family:Arial,Helvetica,sans-serif;">
+<html><body style="margin:0;padding:0;background:#070714;font-family:Arial,Helvetica,sans-serif;"><div style="display:none;max-height:0;overflow:hidden;">Your secure InsightBoard code is inside this email.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#070714;padding:40px 16px;"><tr><td align="center">
 <table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;background:#0d0d20;border:1px solid #23234a;border-radius:20px;overflow:hidden;">
 <tr><td style="padding:36px 40px 8px;text-align:center;">
@@ -194,7 +194,7 @@ InsightBoard Security Team
 <div style="margin-top:18px;font-size:12px;color:#5d5d85;">This is an automated message, please do not reply.</div>
 </td></tr></table>
 </body></html>`;
-  return sendEmail(recipientEmail, kind === 'reset' ? `${otpCode} is your InsightBoard password reset code` : `${otpCode} is your InsightBoard verification code`, textBody, htmlBody, kind === 'reset' ? 'InsightBoard Security' : 'InsightBoard');
+  return sendEmail(recipientEmail, kind === 'reset' ? 'Reset your InsightBoard password' : 'Verify your InsightBoard email', textBody, htmlBody, kind === 'reset' ? 'InsightBoard Security' : 'InsightBoard');
 }
 
 // Check password strength: min 8 chars, 1 number, 1 special character
